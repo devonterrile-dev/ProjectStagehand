@@ -94,6 +94,13 @@ export const journalRecordSchema = z.object({
   image: stageImageSchema.nullable(),
   parentName: z.string().nullable(),
   revealedAt: timestamp,
+  /**
+   * A prop or item with hidden details (D-78): players may ask to investigate it. Only that
+   * there are some, never what they say, until the GM shares them.
+   */
+  hasHiddenDetails: z.boolean(),
+  /** The hidden details once the GM has shared them (Allow, or the record page); else null. */
+  hiddenDetails: recordRichTextSchema.nullable(),
 });
 export type JournalRecord = z.infer<typeof journalRecordSchema>;
 

@@ -5,6 +5,7 @@ import {
   applyFieldsPatch,
   fieldsPatchSchemaFor,
   fieldsSchemaFor,
+  hiddenDetailsOf,
   RECORD_FIELD_SPECS,
   RECORD_TYPE_LABELS,
   RECORD_TYPES,
@@ -74,6 +75,7 @@ const FULL_FIELDS: Record<RecordType, Record<string, unknown>> = {
   item: {
     kind: 'Relic',
     appearance: 'A bronze bell the size of a fist',
+    hiddenDetails: rich('A name is scratched inside the lip'),
     effect: rich('Rings when lies are told'),
     value: 'Priceless to the Guild',
     history: rich('Cast for the Marigold'),
@@ -254,5 +256,19 @@ describe('applyFieldsPatch', () => {
 
   it('re-checks the merged result against the full schema', () => {
     expect(() => applyFieldsPatch('npc', stored, { status: 'undead' })).toThrow();
+  });
+});
+
+describe('hiddenDetailsOf (D-78)', () => {
+  it('gives a prop’s or item’s hidden details, when they say something', () => {
+    const details = rich('A key at the bottom');
+    expect(hiddenDetailsOf('prop', { hiddenDetails: details })).toEqual(details);
+    expect(hiddenDetailsOf('item', { hiddenDetails: details })).toEqual(details);
+    expect(hiddenDetailsOf('item', { hiddenDetails: emptyRichText() })).toBeNull();
+    expect(hiddenDetailsOf('prop', {})).toBeNull();
+  });
+
+  it('gives nothing for the other types, even a Spot’s hidden details', () => {
+    expect(hiddenDetailsOf('spot', { hiddenDetails: rich('A trapdoor') })).toBeNull();
   });
 });

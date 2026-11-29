@@ -18,6 +18,8 @@
  *   kept with presence, in memory, and never touches the database.
  * - NPC takeover (F3.8, D-56): the NPC puppet the GM voices is kept in memory too, and travels
  *   with presence. A stage that no longer has it raised gives the GM's voice back.
+ * - Investigating (D-78): a player's request waits in the database and rides on the stage; a
+ *   denial is sent once to players, so the asker is told.
  */
 import {
   actionResultSchema,
@@ -30,6 +32,8 @@ import {
   paintStrokeRequestSchema,
   startBattleRequestSchema,
   freeRollRequestSchema,
+  investigationDeniedSchema,
+  investigationRequestSchema,
   joinRequestSchema,
   joinResultSchema,
   loadSceneRequestSchema,
@@ -61,6 +65,7 @@ import type { z } from 'zod';
 import type { Auth } from '../auth/auth';
 import { checkEmote, checkTakeover, NO_NPC } from '../campaigns/emotes';
 import { makeFreeRoll, type RollAny } from '../campaigns/free-rolls';
+import { answerInvestigation, askInvestigation } from '../campaigns/investigations';
 import { presenceMemberOf } from '../campaigns/members';
 import {
   addLiveObject,
@@ -140,6 +145,8 @@ interface Effects {
   sheets?: readonly string[];
   /** False: nothing on the stage changed (an emote, F3.7), so it isn't sent again. */
   stage?: false;
+  /** What players read in the journal changed (hidden details shared, D-78): they read it again. */
+  journal?: boolean;
 }
 
 /** Who may take an action: the GM, a player, or either (an emote, F3.7). */
@@ -160,6 +167,8 @@ interface SocketData {
   lastEmoteAt: number;
   /** When this connection last made a free roll (F4.2), for `FREE_ROLL_GAP_MS`. */
   lastFreeRollAt: number;
+  /** When this connection last asked to investigate (D-78), for `INVESTIGATE_GAP_MS`. */
+  lastInvestigateAt: number;
 }
 
 type PlayNamespace = Namespace<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, SocketData>;
@@ -184,6 +193,8 @@ export const EVENT_BUDGET = { events: 60, perMs: 10_000 } as const;
 export const EMOTE_GAP_MS = 800;
 /** The shortest wait between two free rolls from one connection (F4.2). */
 export const FREE_ROLL_GAP_MS = 1000;
+/** The shortest wait between two requests to investigate from one connection (D-78). */
+export const INVESTIGATE_GAP_MS = 2000;
 const TOO_QUICK = 'Too quick: wait a moment';
 
 /**
@@ -396,7 +407,7 @@ export function registerPlaySocket(io: Server, deps: PlaySocketDeps): PlayLive {
       reply({ ok: true });
       if (effects.stage !== false) await sendStage(scope);
       // Bringing something into sight may have revealed it (D-52): journals read again.
-      if (reveals) sendJournalChanged(scope.campaignId);
+      if (reveals || effects.journal === true) sendJournalChanged(scope.campaignId);
       if (reveals || effects.logged === true) sendLogChanged(scope.campaignId);
       for (const characterId of effects.sheets ?? []) {
         sendSheetChanged(scope.campaignId, characterId);
@@ -422,6 +433,7 @@ export function registerPlaySocket(io: Server, deps: PlaySocketDeps): PlayLive {
         socket.data.waiting = null;
         socket.data.lastEmoteAt = 0;
         socket.data.lastFreeRollAt = 0;
+        socket.data.lastInvestigateAt = 0;
         next();
       })
       .catch((error: unknown) => {
@@ -672,6 +684,50 @@ export function registerPlaySocket(io: Server, deps: PlaySocketDeps): PlayLive {
       async (scope, request) => {
         const { characterId } = await makeRoll(db, scope, request, rollDie, rollAny);
         return { logged: true, sheets: [characterId] };
+      },
+    );
+
+    // Investigating (D-78): a player asks about a prop or item; the GM allows or denies.
+    on(
+      'player',
+      PLAY_SOCKET.askInvestigation,
+      investigationRequestSchema,
+      'Choose something to investigate',
+      async (scope, request) => {
+        const at = Date.now();
+        if (at - socket.data.lastInvestigateAt < INVESTIGATE_GAP_MS) {
+          throw httpError(429, TOO_QUICK);
+        }
+        socket.data.lastInvestigateAt = at;
+        await askInvestigation(db, scope, request.recordId);
+      },
+    );
+    onGm(
+      PLAY_SOCKET.allowInvestigation,
+      investigationRequestSchema,
+      'Choose a request',
+      async (scope, request) => {
+        await answerInvestigation(db, scope, request.recordId, true);
+        return { logged: true, journal: true };
+      },
+    );
+    onGm(
+      PLAY_SOCKET.denyInvestigation,
+      investigationRequestSchema,
+      'Choose a request',
+      async (scope, request) => {
+        const denied = await answerInvestigation(db, scope, request.recordId, false);
+        await inTurn(scope.campaignId, 'investigation answer failed', () => {
+          nsp.to(room.player(scope.campaignId)).emit(
+            PLAY_SOCKET.investigationDenied,
+            investigationDeniedSchema.parse({
+              recordId: request.recordId,
+              recordName: denied.recordName,
+              userId: denied.askedBy,
+            }),
+          );
+        });
+        return { logged: true };
       },
     );
 

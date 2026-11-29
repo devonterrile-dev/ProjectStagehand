@@ -94,6 +94,16 @@ const CAMPAIGN_ROUTES: CampaignRoute[] = [
   },
   { method: 'POST', path: '/api/campaigns/:campaignId/records/:recordId/reveal', gmOnly: true },
   { method: 'POST', path: '/api/campaigns/:campaignId/records/:recordId/unreveal', gmOnly: true },
+  {
+    method: 'POST',
+    path: '/api/campaigns/:campaignId/records/:recordId/details/share',
+    gmOnly: true,
+  },
+  {
+    method: 'POST',
+    path: '/api/campaigns/:campaignId/records/:recordId/details/hide',
+    gmOnly: true,
+  },
   { method: 'GET', path: '/api/campaigns/:campaignId/stat-blocks', gmOnly: true },
   {
     method: 'POST',

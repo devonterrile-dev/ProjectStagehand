@@ -80,6 +80,7 @@ export function playerStage(overrides: Partial<PlayerStage> = {}): PlayerStage {
     ...ROLL_STAGE,
     objects: [playerObject(1)],
     battle: null,
+    investigations: [],
     ...overrides,
   };
 }
@@ -96,6 +97,7 @@ export function gmStage(overrides: Partial<GmStage> = {}): GmStage {
     scene: { id: id(400), name: 'Ambush at the market' },
     party: [],
     battle: null,
+    investigations: [],
     objects: [
       gmObject(1, 'Stone Well'),
       gmObject(2, 'Secret Trapdoor', { shown: false }),

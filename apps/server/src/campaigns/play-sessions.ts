@@ -63,6 +63,7 @@ import {
   characters,
   playBattleStrokes,
   playBattleTokens,
+  playInvestigations,
   playRollCalls,
   playSessionObjects,
   playSessions,
@@ -72,6 +73,7 @@ import {
 } from '../db/schema';
 import { httpError } from '../http/errors';
 
+import { dropInvestigations, investigationsOf } from './investigations';
 import type { DbOrTx } from './members';
 import { sceneForStage } from './scenes';
 import type { CampaignScope } from './scope';
@@ -257,6 +259,8 @@ export async function endSession(db: Database, scope: CampaignScope): Promise<vo
     await tx.delete(playRollCalls).where(eq(playRollCalls.playSessionId, ended.id));
     // And the paint on a mat still out (F5.6).
     await tx.delete(playBattleStrokes).where(eq(playBattleStrokes.playSessionId, ended.id));
+    // And requests to investigate the GM never answered (D-78).
+    await tx.delete(playInvestigations).where(eq(playInvestigations.playSessionId, ended.id));
   });
 }
 
@@ -860,6 +864,8 @@ export async function setRecordRevealed(
       .update(records)
       .set({ revealedAt: revealed ? new Date() : null, updatedAt: sql`${records.updatedAt}` })
       .where(and(eq(records.id, recordId), eq(records.campaignId, scope.campaignId)));
+    // Players can't ask about what they no longer have (D-78).
+    if (!revealed) await dropInvestigations(tx, scope, recordId);
     const [session] = await tx
       .select({ id: playSessions.id })
       .from(playSessions)
@@ -1004,6 +1010,7 @@ export async function stagesOf(
   // Fear, the calls waiting and the last roll (F3.6): each role's own copy.
   const rolls = await rollStageOf(db, scope, session);
   const battle = await battleOf(db, scope, session, placed);
+  const investigations = await investigationsOf(db, scope, session);
 
   const gm = gmStageSchema.parse({
     role: 'gm',
@@ -1040,6 +1047,7 @@ export async function stagesOf(
             })),
             strokes: battle.strokes,
           },
+    investigations: investigations.gm,
   });
 
   // Written out field by field: nothing reaches a player because it happened to be on a row.
@@ -1090,6 +1098,8 @@ export async function stagesOf(
             }),
             strokes: battle.strokes,
           },
+    // Which records wait on the GM's answer (D-78): never who asked, nor anything of the record.
+    investigations: investigations.player,
   });
 
   return { gm, player };

@@ -420,6 +420,8 @@ describe('Live sessions API', () => {
         objects: [],
         // No battle on the table (F5.5).
         battle: null,
+        // Nobody waiting to investigate (D-78).
+        investigations: [],
         // Fear where it starts, Rest off (F4.7), and no rolls yet (F3.6).
         rest: false,
         fear: 3,

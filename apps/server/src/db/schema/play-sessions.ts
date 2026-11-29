@@ -368,3 +368,38 @@ export const playRollCalls = pgTable(
     ),
   ],
 );
+
+/**
+ * Players' requests to investigate a prop or item (D-78, governance §12 "Inspecting a prop"),
+ * waiting on the GM's Allow or Deny. One at most a record and session: while one waits, every
+ * player's Investigate on that record waits too. A request goes when the GM answers it, when its
+ * record is un-revealed or deleted, and when the session ends; the answer is a `session_events`
+ * row.
+ */
+export const playInvestigations = pgTable(
+  'play_investigations',
+  {
+    playSessionId: uuid('play_session_id')
+      .notNull()
+      .references(() => playSessions.id, { onDelete: 'cascade' }),
+    recordId: uuid('record_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    askedBy: uuid('asked_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** The asker's PC when they had one; its name is what the desk shows. */
+    characterId: uuid('character_id').references(() => characters.id, { onDelete: 'set null' }),
+    askedAt: timestamp('asked_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.playSessionId, table.recordId] }),
+    index('play_investigations_record_id_idx').on(table.recordId),
+    index('play_investigations_campaign_id_idx').on(table.campaignId),
+    index('play_investigations_asked_by_idx').on(table.askedBy),
+    index('play_investigations_character_id_idx').on(table.characterId),
+  ],
+);

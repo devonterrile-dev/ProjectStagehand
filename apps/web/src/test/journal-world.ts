@@ -5,6 +5,7 @@
  */
 import {
   createEntryRequestSchema,
+  hiddenDetailsOf,
   noteRequestSchema,
   updateEntryRequestSchema,
   withMentionsOnly,
@@ -138,6 +139,7 @@ export function journalWorld(options: JournalWorldOptions, ctx: Ctx) {
       if (record === undefined) return ctx.notFound('Record not found');
       if (notesPart === undefined) {
         if (method !== 'GET') return new Response('not mocked', { status: 500 });
+        const details = hiddenDetailsOf(record.type, record.fields);
         const read: JournalRecord = {
           id: record.id,
           type: record.type,
@@ -149,6 +151,8 @@ export function journalWorld(options: JournalWorldOptions, ctx: Ctx) {
           image: stageImageOf(record),
           parentName: revealedRecord(record.parentId ?? '')?.name ?? null,
           revealedAt: record.revealedAt ?? '',
+          hasHiddenDetails: details !== null,
+          hiddenDetails: record.detailsSharedAt === null ? null : details,
         };
         return Response.json(read);
       }

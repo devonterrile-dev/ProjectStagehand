@@ -234,7 +234,7 @@ describe('creates', () => {
     );
     expect(issue).toContain('Item records have no field "goals"');
     expect(issue).toContain(
-      'publicDescription, gmNotes, kind, appearance, effect, value, currentHolder, history',
+      'publicDescription, gmNotes, kind, appearance, hiddenDetails, effect, value, currentHolder, history',
     );
   });
 

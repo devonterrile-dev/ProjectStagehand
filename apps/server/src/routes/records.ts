@@ -16,6 +16,7 @@ import {
   recordTypeOf,
   updateRecord,
 } from '../campaigns/records';
+import { setDetailsShared } from '../campaigns/investigations';
 import { setRecordRevealed } from '../campaigns/play-sessions';
 import { listBacklinks } from '../campaigns/record-links';
 import { assertGm, assertWritable } from '../campaigns/scope';
@@ -27,7 +28,8 @@ import type { PlayLive } from '../play/socket';
  * Narrative records (F1.3): list, create, read, partial update and delete, plus each
  * record's backlinks (F1.5). A record's own links are read and written with the record.
  * Reveal and Un-reveal (F3.4, §7) say whether players may have it; players read revealed records
- * through the journal's routes (F3.5, `routes/journal.ts`). GM only. Every route here is
+ * through the journal's routes (F3.5, `routes/journal.ts`). Share and Hide do the same for a prop's
+ * or item's hidden details (D-78). GM only. Every route here is
  * campaign-scoped: see the isolation table in `campaigns.int.test.ts`.
  */
 export function registerRecordRoutes(
@@ -121,6 +123,29 @@ export function registerRecordRoutes(
         deps.live.journalChanged(scope.campaignId);
         // During a session the change is in the session's log (F3.6).
         deps.live.logChanged(scope.campaignId);
+        return getRecord(deps.db, scope, id);
+      },
+    );
+  }
+
+  // A prop's or item's hidden details (D-78): shared with players, as an allowed investigation
+  // does, or taken back. A request waiting on it is dropped by a share, so the stage goes again.
+  for (const [action, shared] of [
+    ['share', true],
+    ['hide', false],
+  ] as const) {
+    app.post(
+      `/api/campaigns/:campaignId/records/:recordId/details/${action}`,
+      { preHandler },
+      async (request) => {
+        const scope = campaignOf(request);
+        assertGm(scope);
+        assertWritable(scope);
+        const id = recordId(request);
+
+        await setDetailsShared(deps.db, scope, id, shared);
+        deps.live.stageChanged(scope);
+        deps.live.journalChanged(scope.campaignId);
         return getRecord(deps.db, scope, id);
       },
     );

@@ -54,6 +54,7 @@ import { httpError } from '../http/errors';
 import { shownName } from '../users/profile';
 
 import { freeRollEventSchema, type RollAny } from './free-rolls';
+import { investigateText } from './investigations';
 import type { DbOrTx } from './members';
 import type { CampaignScope } from './scope';
 import { lockRunning, logEvent, running, type SessionRow } from './session-core';
@@ -779,6 +780,8 @@ function logText(
     }
     case 'battle_end':
       return 'Ended the battle';
+    case 'investigate':
+      return investigateText(data, record);
   }
 }
 

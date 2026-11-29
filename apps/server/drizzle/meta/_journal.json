@@ -260,6 +260,13 @@
       "when": 1795825311007,
       "tag": "0036_battle_paint",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795910546930,
+      "tag": "0037_investigations",
+      "breakpoints": true
     }
   ]
 }

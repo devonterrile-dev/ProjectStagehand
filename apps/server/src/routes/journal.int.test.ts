@@ -107,6 +107,7 @@ describe('Player journal API', () => {
       publicDescription: text('Its glass is cracked. Tended by', keeper, secret),
       gmNotes: text('Hides a coded map'),
       tags: ['clue'],
+      fields: { hiddenDetails: text('A brass key is taped under the lens') },
     });
     const hiddenSpot = await record({
       type: 'spot',
@@ -212,6 +213,8 @@ describe('Player journal API', () => {
       expect(response.statusCode, response.body).toBe(200);
       const read = response.json<JournalRecord>();
       expect(Object.keys(read).sort()).toEqual([
+        'hasHiddenDetails',
+        'hiddenDetails',
         'id',
         'image',
         'name',
@@ -220,7 +223,15 @@ describe('Player journal API', () => {
         'revealedAt',
         'type',
       ]);
-      expect(read).toMatchObject({ type: 'prop', name: 'Lighthouse lamp', image: null });
+      expect(read).toMatchObject({
+        type: 'prop',
+        name: 'Lighthouse lamp',
+        image: null,
+        // That there are hidden details, never what they say until the GM shares them (D-78).
+        hasHiddenDetails: true,
+        hiddenDetails: null,
+      });
+      expect(response.body).not.toContain('brass key');
       expect(read.publicDescription.content[0]).toEqual({
         type: 'paragraph',
         content: [
@@ -244,6 +255,39 @@ describe('Player journal API', () => {
         expect(response.statusCode, id).toBe(404);
         expect(response.json()).toMatchObject({ message: 'Record not found' });
       }
+    });
+
+    it('shows a prop’s hidden details once the GM shares them, until hidden again', async () => {
+      const url = `/api/campaigns/${campaign.id}/records/${lighthouse.id}/details`;
+      const read = async () =>
+        (await call('GET', `${journal()}/records/${lighthouse.id}`, player)).json<JournalRecord>();
+
+      expect((await call('POST', `${url}/share`, player)).statusCode).toBe(403);
+      const shared = await call('POST', `${url}/share`, gm);
+      expect(shared.statusCode, shared.body).toBe(200);
+      expect(shared.json<CampaignRecord>().detailsSharedAt).not.toBeNull();
+      expect(JSON.stringify((await read()).hiddenDetails)).toContain('brass key');
+      // The list still carries no text at all.
+      expect(JSON.stringify(await list(player))).not.toContain('brass key');
+
+      const hidden = await call('POST', `${url}/hide`, gm);
+      expect(hidden.statusCode, hidden.body).toBe(200);
+      expect(hidden.json<CampaignRecord>().detailsSharedAt).toBeNull();
+      expect(await read()).toMatchObject({ hasHiddenDetails: true, hiddenDetails: null });
+    });
+
+    it('says a record without hidden details has none, and refuses sharing other types', async () => {
+      const read = await call('GET', `${journal()}/records/${keeper.id}`, player);
+      expect(read.json<JournalRecord>()).toMatchObject({
+        hasHiddenDetails: false,
+        hiddenDetails: null,
+      });
+      const refused = await call(
+        'POST',
+        `/api/campaigns/${campaign.id}/records/${keeper.id}/details/share`,
+        gm,
+      );
+      expect(refused.statusCode).toBe(409);
     });
 
     it('lets the GM read the journal too', async () => {

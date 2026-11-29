@@ -76,6 +76,11 @@ const recordBase = {
    * stage (F3.4, D-52); players see revealed records in their journal (F3.5).
    */
   revealedAt: timestamp.nullable(),
+  /**
+   * When a prop's or item's hidden details were shared with players (D-78): the GM allowed an
+   * investigation at the table, or shared them from the record page. Null = still private.
+   */
+  detailsSharedAt: timestamp.nullable(),
   /** The visual in use ("Use this one", F2.3), or null. NPCs, Props, Items and Spots only. */
   visualAssetId: z.uuid().nullable(),
   source: recordSourceSchema,

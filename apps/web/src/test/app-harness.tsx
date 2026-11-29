@@ -151,6 +151,7 @@ export function record(
     parentId: null,
     statBlockId: null,
     revealedAt: null,
+    detailsSharedAt: null,
     visualAssetId: null,
     source: 'manual',
     links: emptyLinksFor(overrides.type),

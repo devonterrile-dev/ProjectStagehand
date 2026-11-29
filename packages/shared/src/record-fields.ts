@@ -14,7 +14,11 @@
  */
 import { z } from 'zod';
 
-import { recordRichTextSchema as richTextSchema } from './rich-text';
+import {
+  isEmptyRichText,
+  recordRichTextSchema as richTextSchema,
+  type RichText,
+} from './rich-text';
 
 export const RECORD_TYPES = [
   'npc',
@@ -119,6 +123,7 @@ const STORY_BEAT_SHAPE = {
 const ITEM_SHAPE = {
   kind: textField,
   appearance: textField,
+  hiddenDetails: richTextSchema,
   effect: richTextSchema,
   value: textField,
   history: richTextSchema,
@@ -141,6 +146,26 @@ export type SpotFields = z.infer<typeof spotFieldsSchema>;
 /** A Spot's type from its stored fields: static unless it says transition. */
 export function spotTypeOf(fields: Record<string, unknown>): SpotType {
   return fields['spotType'] === 'transition' ? 'transition' : 'static';
+}
+/**
+ * The record types a player can ask to investigate at the table: their hidden details are
+ * shared with every player once the GM allows it (D-78).
+ */
+export const INVESTIGABLE_TYPES = ['prop', 'item'] as const satisfies readonly RecordType[];
+export function isInvestigable(type: RecordType): type is (typeof INVESTIGABLE_TYPES)[number] {
+  return (INVESTIGABLE_TYPES as readonly RecordType[]).includes(type);
+}
+/**
+ * A prop's or item's hidden details from its stored fields, or null when it has none (or is
+ * another type). Stored fields were validated on save, so a document here is a document.
+ */
+export function hiddenDetailsOf(
+  type: RecordType,
+  fields: Record<string, unknown>,
+): RichText | null {
+  if (!isInvestigable(type)) return null;
+  const details = fields['hiddenDetails'] as RichText | undefined;
+  return details === undefined || isEmptyRichText(details) ? null : details;
 }
 export const propFieldsSchema = z.strictObject(PROP_SHAPE).partial();
 export type PropFields = z.infer<typeof propFieldsSchema>;
@@ -354,6 +379,7 @@ export const RECORD_FIELD_SPECS = {
   item: {
     kind: { kind: 'text', label: 'Kind' },
     appearance: { kind: 'text', label: 'Appearance' },
+    hiddenDetails: { kind: 'rich', label: 'Hidden details' },
     effect: { kind: 'rich', label: 'What it does in play' },
     value: { kind: 'text', label: 'Value' },
     currentHolder: {

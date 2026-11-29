@@ -62,6 +62,7 @@ export const FULL_FIELDS: Record<RecordType, Record<string, unknown>> = {
   item: {
     kind: 'Relic',
     appearance: 'A bronze bell the size of a fist',
+    hiddenDetails: richText('A name is scratched inside the lip'),
     effect: richText('Rings when lies are told'),
     value: 'Priceless to the Guild',
     history: richText('Cast for the Marigold'),

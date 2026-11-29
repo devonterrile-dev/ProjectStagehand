@@ -18,6 +18,8 @@ import {
   type EmotePlayed,
   type FreeRoll,
   type GmStage,
+  type InvestigationDenied,
+  type JournalRecord,
   type JoinResult,
   type LiveStage,
   type PlayerStage,
@@ -76,6 +78,8 @@ interface Client {
   emotes: EmotePlayed[];
   /** Free rolls that landed (F4.2). */
   freeRolls: FreeRoll[];
+  /** Requests to investigate the GM denied (D-78). */
+  denied: InvestigationDenied[];
 }
 
 /** The next dice the server rolls (F3.6), Hope die first; a 6 when none are queued. */
@@ -264,6 +268,7 @@ describe('The live room', () => {
       logs: 0,
       emotes: [],
       freeRolls: [],
+      denied: [],
     };
     socket.on(PLAY_SOCKET.stage, (stage: LiveStage) => client.stages.push(stage));
     socket.on(PLAY_SOCKET.presence, (presence: Presence) => client.presences.push(presence));
@@ -276,6 +281,9 @@ describe('The live room', () => {
     socket.on(PLAY_SOCKET.logChanged, () => (client.logs += 1));
     socket.on(PLAY_SOCKET.emote, (played: EmotePlayed) => client.emotes.push(played));
     socket.on(PLAY_SOCKET.freeRoll, (roll: FreeRoll) => client.freeRolls.push(roll));
+    socket.on(PLAY_SOCKET.investigationDenied, (denied: InvestigationDenied) =>
+      client.denied.push(denied),
+    );
     return new Promise((resolve, reject) => {
       socket.once('connect', () => {
         resolve(client);
@@ -2136,6 +2144,218 @@ describe('The live room', () => {
         expect((last(watcher.client.stages) as PlayerStage | undefined)?.battle).toBeNull();
         expect((last(director.client.stages) as GmStage | undefined)?.battle).toBeNull();
       });
+      await end(campaign);
+    });
+  });
+
+  describe('investigating (D-78)', () => {
+    const SECRET = 'A rope is tied off below the waterline';
+    const doc = (text: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+
+    /** A running session with Mira (player 1's PC) and player 2 without one, all seated. */
+    async function investigateTable(name: string) {
+      const campaign = await table(name, 2);
+      const made = await call('POST', `/api/campaigns/${campaign.id}/characters`, gm, {
+        name: 'Mira',
+        assignToUserId: players[0]?.id,
+      });
+      expect(made.statusCode, made.body).toBe(201);
+      const well = await drawn(campaign, 'prop', 'The cursed well');
+      const patched = await call('PATCH', `/api/campaigns/${campaign.id}/records/${well.id}`, gm, {
+        fields: { hiddenDetails: doc(SECRET) },
+      });
+      expect(patched.statusCode, patched.body).toBe(200);
+      const revealed = await call(
+        'POST',
+        `/api/campaigns/${campaign.id}/records/${well.id}/reveal`,
+        gm,
+      );
+      expect(revealed.statusCode, revealed.body).toBe(200);
+      await start(campaign);
+      const director = await seated(gm, campaign);
+      const first = await seated(players[0] ?? gm, campaign);
+      const second = await seated(players[1] ?? gm, campaign);
+      return { campaign, well, director, first, second };
+    }
+
+    const gmView = (client: Client) => last(client.stages) as GmStage;
+    const playerView = (client: Client) => last(client.stages) as PlayerStage;
+
+    async function journalOf(campaign: Campaign, recordId: string, who: Person) {
+      const read = await call(
+        'GET',
+        `/api/campaigns/${campaign.id}/journal/records/${recordId}`,
+        who,
+      );
+      expect(read.statusCode, read.body).toBe(200);
+      return read.json<JournalRecord>();
+    }
+
+    async function logTexts(campaign: Campaign) {
+      const response = await call('GET', `/api/campaigns/${campaign.id}/play-session/log`, gm);
+      return response.json<{ entries: { text: string }[] }>().entries.map((entry) => entry.text);
+    }
+
+    it('waits on the GM for everyone, and once allowed shares the details with every player', async () => {
+      const { campaign, well, director, first, second } =
+        await investigateTable('Investigate Allow');
+      expect((first.stage as PlayerStage).investigations).toEqual([]);
+
+      const ask = { recordId: well.id };
+      expect(await act(first.client, PLAY_SOCKET.askInvestigation, ask)).toEqual({ ok: true });
+      await vi.waitFor(() => {
+        expect(playerView(second.client).investigations).toEqual([well.id]);
+        expect(gmView(director.client).investigations).toEqual([
+          expect.objectContaining({
+            recordId: well.id,
+            recordName: 'The cursed well',
+            askedBy: 'Mira',
+          }),
+        ]);
+      });
+      // One request a record: everyone else waits with it.
+      expect(await act(second.client, PLAY_SOCKET.askInvestigation, ask)).toEqual({
+        ok: false,
+        message: 'Someone is already waiting on the GM',
+      });
+
+      const journalBefore = second.client.journal;
+      expect(await act(director.client, PLAY_SOCKET.allowInvestigation, ask)).toEqual({ ok: true });
+      await vi.waitFor(() => {
+        expect(playerView(first.client).investigations).toEqual([]);
+        expect(gmView(director.client).investigations).toEqual([]);
+        expect(second.client.journal).toBeGreaterThan(journalBefore);
+      });
+      for (const who of [players[0], players[1]]) {
+        const read = await journalOf(campaign, well.id, who ?? gm);
+        expect(JSON.stringify(read.hiddenDetails)).toContain(SECRET);
+      }
+      // A new connection, so the 2-second gap between requests doesn't answer first.
+      const again = await seated(players[1] ?? gm, campaign);
+      expect(await act(again.client, PLAY_SOCKET.askInvestigation, ask)).toEqual({
+        ok: false,
+        message: 'That is already shared',
+      });
+      expect(await logTexts(campaign)).toContain(
+        'Mira asked to investigate The cursed well: allowed',
+      );
+      // The stage itself never carries the text.
+      for (const client of [director.client, first.client, second.client]) {
+        expect(JSON.stringify(client.stages)).not.toContain(SECRET);
+      }
+      await end(campaign);
+    });
+
+    it('tells the asker when the GM denies, and lets anyone ask again', async () => {
+      const { campaign, well, director, first, second } =
+        await investigateTable('Investigate Deny');
+      const ask = { recordId: well.id };
+      expect(await act(second.client, PLAY_SOCKET.askInvestigation, ask)).toEqual({ ok: true });
+      await vi.waitFor(() => {
+        expect(gmView(director.client).investigations).toHaveLength(1);
+      });
+      // A player without a PC goes by their own name.
+      expect(gmView(director.client).investigations[0]?.askedBy).toBe('Live Player 2');
+
+      expect(await act(director.client, PLAY_SOCKET.denyInvestigation, ask)).toEqual({ ok: true });
+      await vi.waitFor(() => {
+        expect(first.client.denied).toEqual([
+          { recordId: well.id, recordName: 'The cursed well', userId: players[1]?.id },
+        ]);
+        expect(second.client.denied).toHaveLength(1);
+        expect(playerView(first.client).investigations).toEqual([]);
+      });
+      expect(director.client.denied).toEqual([]);
+      expect(await journalOf(campaign, well.id, players[1] ?? gm)).toMatchObject({
+        hasHiddenDetails: true,
+        hiddenDetails: null,
+      });
+      expect(await logTexts(campaign)).toContain(
+        'Live Player 2 asked to investigate The cursed well: denied',
+      );
+      expect(await act(first.client, PLAY_SOCKET.askInvestigation, ask)).toEqual({ ok: true });
+      await end(campaign);
+    });
+
+    it('refuses what may not be asked or answered', async () => {
+      const { campaign, well, director, first, second } = await investigateTable('Investigate No');
+      const plain = await drawn(campaign, 'prop', 'A plain bucket');
+      const marta = await drawn(campaign, 'npc', 'Old Marta');
+      const hidden = await drawn(campaign, 'prop', 'Hidden chest');
+      for (const shown of [plain, marta]) {
+        await call('POST', `/api/campaigns/${campaign.id}/records/${shown.id}/reveal`, gm);
+      }
+      await call('PATCH', `/api/campaigns/${campaign.id}/records/${marta.id}`, gm, {
+        fields: { secrets: doc('She is the smuggler') },
+      });
+      await call('PATCH', `/api/campaigns/${campaign.id}/records/${hidden.id}`, gm, {
+        fields: { hiddenDetails: doc('Gold') },
+      });
+
+      expect(
+        await act(director.client, PLAY_SOCKET.askInvestigation, { recordId: well.id }),
+      ).toEqual({ ok: false, message: 'Only players can do that' });
+      expect(await act(first.client, PLAY_SOCKET.askInvestigation, { recordId: 'nope' })).toEqual({
+        ok: false,
+        message: 'Choose something to investigate',
+      });
+      const refusals: [Client, string, string][] = [
+        [first.client, plain.id, 'There is nothing more to find on that'],
+        [second.client, marta.id, 'There is nothing more to find on that'],
+      ];
+      for (const [client, recordId, message] of refusals) {
+        expect(await act(client, PLAY_SOCKET.askInvestigation, { recordId })).toEqual({
+          ok: false,
+          message,
+        });
+      }
+      // One request a connection every 2 seconds, refused or not.
+      expect(await act(first.client, PLAY_SOCKET.askInvestigation, { recordId: well.id })).toEqual({
+        ok: false,
+        message: 'Too quick: wait a moment',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+      expect(
+        await act(first.client, PLAY_SOCKET.askInvestigation, { recordId: hidden.id }),
+      ).toEqual({
+        ok: false,
+        message: 'Record not found',
+      });
+      expect(await act(second.client, PLAY_SOCKET.askInvestigation, { recordId: well.id })).toEqual(
+        {
+          ok: true,
+        },
+      );
+      expect(
+        await act(second.client, PLAY_SOCKET.allowInvestigation, { recordId: well.id }),
+      ).toEqual({ ok: false, message: 'Only the GM can do that' });
+      expect(
+        await act(director.client, PLAY_SOCKET.allowInvestigation, { recordId: plain.id }),
+      ).toEqual({ ok: false, message: 'That request is no longer waiting' });
+
+      // Un-revealing the record drops its request.
+      await call('POST', `/api/campaigns/${campaign.id}/records/${well.id}/unreveal`, gm);
+      await vi.waitFor(() => {
+        expect(gmView(director.client).investigations).toEqual([]);
+      });
+      await end(campaign);
+    });
+
+    it('drops a request nobody answered when the session ends', async () => {
+      const { campaign, well, director, first } = await investigateTable('Investigate End');
+      expect(await act(first.client, PLAY_SOCKET.askInvestigation, { recordId: well.id })).toEqual({
+        ok: true,
+      });
+      await end(campaign);
+      await start(campaign);
+      await vi.waitFor(() => {
+        expect(director.client.started).toBe(1);
+      });
+      const back = await seated(gm, campaign);
+      expect((back.stage as GmStage).investigations).toEqual([]);
       await end(campaign);
     });
   });

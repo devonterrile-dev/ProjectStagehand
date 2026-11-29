@@ -64,6 +64,7 @@ describe('fieldReference', () => {
         'Fields:',
         '- `kind` (plain text): Kind',
         '- `appearance` (plain text): Appearance',
+        '- `hiddenDetails` (rich text): Hidden details',
         '- `effect` (rich text): What it does in play',
         '- `value` (plain text): Value',
         '- `history` (rich text): History',

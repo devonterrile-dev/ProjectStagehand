@@ -66,6 +66,11 @@ export const records = pgTable(
     /** Null = hidden from players. */
     revealedAt: timestamp('revealed_at', { withTimezone: true }),
     /**
+     * When a prop's or item's hidden details were shared with players (D-78): an investigation
+     * the GM allowed at the table, or the record page's Share. Null = still private.
+     */
+    detailsSharedAt: timestamp('details_shared_at', { withTimezone: true }),
+    /**
      * The visual in use (F2.3, D-42): one of this record's own assets, checked by the data
      * layer. Cleared if that asset is ever deleted.
      */

@@ -6,8 +6,12 @@
  * the image in use), so a private column can't reach a player because it happened to be on a
  * row. A record that isn't revealed is answered as if it didn't exist, and a mention in its text
  * keeps its link only when the record it points at is revealed too (§7 rule 4).
+ *
+ * The one private field a player may get is a prop's or item's hidden details, and only once
+ * the GM has shared them (D-78); before that, only whether there are some.
  */
 import {
+  hiddenDetailsOf,
   journalRecordSchema,
   journalRecordSummarySchema,
   mentionIdsOf,
@@ -16,6 +20,7 @@ import {
   type JournalRecord,
   type JournalRecordListQuery,
   type JournalRecordSummary,
+  type RichText,
   type StageImage,
 } from '@stagehand/shared';
 import { and, asc, desc, eq, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
@@ -129,6 +134,9 @@ export async function getJournalRecord(
       parentName: sql<
         string | null
       >`case when ${parent.revealedAt} is not null then ${parent.name} end`,
+      // Only this one private field is read, never the rest of `fields` (D-78).
+      hiddenDetails: sql<RichText | null>`${records.fields} -> 'hiddenDetails'`,
+      detailsSharedAt: records.detailsSharedAt,
     })
     .from(records)
     .leftJoin(
@@ -138,7 +146,15 @@ export async function getJournalRecord(
     .where(and(revealedIn(scope), eq(records.id, recordId)));
   if (row === undefined) throw httpError(404, RECORD_NOT_FOUND);
 
-  const mentioned = mentionIdsOf(row.publicDescription);
+  const details =
+    row.hiddenDetails === null
+      ? null
+      : hiddenDetailsOf(row.type, { hiddenDetails: row.hiddenDetails });
+  const shared = details !== null && row.detailsSharedAt !== null ? details : null;
+  const mentioned = [
+    ...mentionIdsOf(row.publicDescription),
+    ...(shared === null ? [] : mentionIdsOf(shared)),
+  ];
   const shown =
     mentioned.length === 0
       ? []
@@ -151,17 +167,17 @@ export async function getJournalRecord(
       ? new Map<string, StageImage>()
       : await stageImagesOf(db, scope, [row.visualAssetId]);
 
+  const keep = new Set(shown.map((record) => record.id));
   return journalRecordSchema.parse({
     id: row.id,
     type: row.type,
     name: row.name,
-    publicDescription: withMentionsOnly(
-      row.publicDescription,
-      new Set(shown.map((record) => record.id)),
-    ),
+    publicDescription: withMentionsOnly(row.publicDescription, keep),
     image: row.visualAssetId === null ? null : (images.get(row.visualAssetId) ?? null),
     parentName: row.parentName,
     revealedAt: row.revealedAt?.toISOString(),
+    hasHiddenDetails: details !== null,
+    hiddenDetails: shared === null ? null : withMentionsOnly(shared, keep),
   });
 }
 

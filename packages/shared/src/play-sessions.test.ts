@@ -51,6 +51,8 @@ const stage = {
   // The GM's alone; a player's copy drops it.
   party: [],
   battle: null,
+  // Nothing waiting on the GM (D-78); each role's list has its own shape.
+  investigations: [],
 };
 
 describe('the players’ stage', () => {

@@ -190,6 +190,19 @@ const stage = {
   ...rollStage,
 };
 
+/**
+ * A player's request to investigate a prop or item (D-78), as the GM's desk shows it: which
+ * record, and who asked. One at most a record.
+ */
+export const investigationSchema = z.object({
+  recordId: z.uuid(),
+  recordName: z.string(),
+  /** The asker's PC by name, or their display name without one. */
+  askedBy: z.string(),
+  askedAt: z.iso.datetime({ offset: true }),
+});
+export type Investigation = z.infer<typeof investigationSchema>;
+
 /** The theater as a player sees it. Objects are in list order: later ones are in front. */
 export const playerStageSchema = z.object({
   role: z.literal('player'),
@@ -197,6 +210,11 @@ export const playerStageSchema = z.object({
   objects: z.array(playerStageObjectSchema),
   /** The battle on the table (F5.5); null when there is none. */
   battle: playerBattleSchema.nullable(),
+  /**
+   * The records waiting on the GM's answer to an investigation (D-78), whoever asked: every
+   * player's Investigate on them waits too.
+   */
+  investigations: z.array(z.uuid()),
 });
 export type PlayerStage = z.infer<typeof playerStageSchema>;
 
@@ -211,6 +229,8 @@ export const gmStageSchema = z.object({
   party: z.array(partyMemberSchema),
   /** The battle on the table (F5.5), every token included; null when there is none. */
   battle: gmBattleSchema.nullable(),
+  /** Players' requests to investigate, waiting on Allow or Deny (D-78), oldest first. */
+  investigations: z.array(investigationSchema),
 });
 export type GmStage = z.infer<typeof gmStageSchema>;
 
@@ -277,6 +297,11 @@ export type Presence = z.infer<typeof presenceSchema>;
  * - Painting the mat (F5.6), each → `actionResultSchema`, GM only, while a battle is on:
  *   `paintStroke` (`paintStrokeRequestSchema`) starts a stroke or adds points to it, by its id;
  *   `undoStroke` and `clearPaint` (`{}`) take back the last stroke, or every one.
+ * - Investigating (D-78), each `investigationRequestSchema` → `actionResultSchema`. A player:
+ *   `askInvestigation`, on a revealed prop or item with hidden details not yet shared, while no
+ *   one else's request on it waits; at most one a connection every 2 seconds. The GM:
+ *   `allowInvestigation` shares the hidden details with every player, for good;
+ *   `denyInvestigation` drops the request.
  *
  * Browser to server, never answered:
  * - `speaking` (F3.7): `speakingRequestSchema`, whenever the sender starts or stops talking.
@@ -297,6 +322,8 @@ export type Presence = z.infer<typeof presenceSchema>;
  * - `emote`: an emote plays (`emotePlayedSchema`, F3.7); sent once, never stored.
  * - `freeRoll`: a free roll landed (`freeRollSchema`, F4.2); sent once, logged. A private one
  *   goes to the GM only.
+ * - `investigationDenied`: to players, the GM denied a request (`investigationDeniedSchema`,
+ *   D-78); sent once, so the asker is told.
  */
 export const PLAY_SOCKET = {
   /** Socket.IO's default path, the one Discord's proxy was tried with (D-48). */
@@ -341,6 +368,10 @@ export const PLAY_SOCKET = {
   paintStroke: 'battle:paint',
   undoStroke: 'battle:paint.undo',
   clearPaint: 'battle:paint.clear',
+  askInvestigation: 'investigate:ask',
+  allowInvestigation: 'investigate:allow',
+  denyInvestigation: 'investigate:deny',
+  investigationDenied: 'investigate:denied',
 } as const;
 
 export const joinRequestSchema = z.strictObject({ campaignId: z.uuid() });
@@ -462,6 +493,18 @@ export type PaintStrokeRequest = z.infer<typeof paintStrokeRequestSchema>;
 
 /** Takes back the last stroke, or clears every one (F5.6). */
 export const paintRequestSchema = z.strictObject({});
+
+/** Names the prop or item an investigation is about (D-78). */
+export const investigationRequestSchema = z.strictObject({ recordId: z.uuid() });
+export type InvestigationRequest = z.infer<typeof investigationRequestSchema>;
+
+/** The GM denied a player's request to investigate (D-78): who asked, and about what. */
+export const investigationDeniedSchema = z.object({
+  recordId: z.uuid(),
+  recordName: z.string(),
+  userId: z.uuid(),
+});
+export type InvestigationDenied = z.infer<typeof investigationDeniedSchema>;
 
 /** What an action is answered with; `message` says why it was refused. */
 export const actionResultSchema = z.discriminatedUnion('ok', [
