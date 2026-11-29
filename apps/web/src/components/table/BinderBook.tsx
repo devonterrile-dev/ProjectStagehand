@@ -262,6 +262,18 @@ function RecordPage(props: BinderBookProps) {
                 onTurnTo({ kind: 'record', recordId });
               }}
             />
+            {/* What an investigation turned up, once the GM shared it (D-78). */}
+            {record.hiddenDetails !== null && (
+              <section aria-label="Hidden details" className="mt-3 border-t border-stone-300 pt-2">
+                <h3 className="text-base font-semibold text-stone-600">Hidden details</h3>
+                <RichTextView
+                  value={record.hiddenDetails}
+                  onMention={(recordId) => {
+                    onTurnTo({ kind: 'record', recordId });
+                  }}
+                />
+              </section>
+            )}
           </div>
         </div>
       </div>

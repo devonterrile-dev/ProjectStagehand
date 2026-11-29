@@ -159,6 +159,42 @@ describe('A record in the journal (F3.5)', () => {
     expect(screen.queryByRole('link', { name: 'The smuggler queen' })).toBeNull();
   });
 
+  it('shows hidden details only once the GM has shared them (D-78)', async () => {
+    const coast = campaign({ name: 'Shattered Coast', role: 'player' });
+    const details = text('A key in the lens');
+    const fields = { hiddenDetails: details };
+    const kept = record({ type: 'prop', name: 'Kept lamp', fields, revealedAt: REVEALED });
+    const shared = record({
+      type: 'prop',
+      name: 'Shared lamp',
+      fields,
+      revealedAt: REVEALED,
+      detailsSharedAt: REVEALED,
+    });
+    mockApi(MIRA, [coast], { campaignData: { [coast.id]: { records: [kept, shared] } } });
+
+    renderAt(recordUrl(coast, kept));
+    expect(await screen.findByRole('heading', { name: 'Kept lamp' })).toBeDefined();
+    expect(screen.queryByText('A key in the lens')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Hidden details' })).toBeNull();
+  });
+
+  it('shows shared hidden details under the public text (D-78)', async () => {
+    const coast = campaign({ name: 'Shattered Coast', role: 'player' });
+    const shared = record({
+      type: 'prop',
+      name: 'Shared lamp',
+      fields: { hiddenDetails: text('A key in the lens') },
+      revealedAt: REVEALED,
+      detailsSharedAt: REVEALED,
+    });
+    mockApi(MIRA, [coast], { campaignData: { [coast.id]: { records: [shared] } } });
+
+    renderAt(recordUrl(coast, shared));
+    const section = within(await screen.findByRole('region', { name: 'Hidden details' }));
+    expect(section.getByText('A key in the lens')).toBeDefined();
+  });
+
   it('lists notes newest first, with Edit and Delete on my own only', async () => {
     const { coast, lamp } = world();
     renderAt(recordUrl(coast, lamp));

@@ -23,7 +23,8 @@ export type BinderPage =
 
 export type TableState =
   | { at: 'stage' }
-  | { at: 'inspect'; recordId: string; writing: boolean }
+  /** `details`: the card shows the record's hidden details, once shared (D-78), not its public text. */
+  | { at: 'inspect'; recordId: string; writing: boolean; details: boolean }
   /** `pages` is never empty: the last one is open, and Back turns to the one before. */
   | { at: 'binder'; pages: readonly BinderPage[]; writing: boolean }
   /** Looking down at their own sheet page (F3.6). */
@@ -47,7 +48,32 @@ export function pageKey(page: BinderPage): string {
 
 /** Turns to the inspect stage with this record on it. */
 export function inspect(recordId: string): TableState {
-  return { at: 'inspect', recordId, writing: false };
+  return { at: 'inspect', recordId, writing: false, details: false };
+}
+
+/** Switches the inspect card between the hidden details (View more) and the public text (D-78). */
+export function showDetails(state: TableState, details: boolean): TableState {
+  if (state.at !== 'inspect' || state.details === details) return state;
+  return { ...state, details };
+}
+
+/**
+ * The inspect card's second button (D-78), left of Post note:
+ * - `none`: the record has no hidden details (or isn't loaded yet);
+ * - `view-more` / `show-less`: the GM has shared them, so they can be read and put away;
+ * - `waiting`: someone's request to investigate it waits on the GM, greyed out for everyone;
+ * - `investigate`: ask the GM.
+ */
+export type InvestigateButton = 'none' | 'investigate' | 'waiting' | 'view-more' | 'show-less';
+
+export function investigateButton(
+  record: { hasHiddenDetails: boolean; hiddenDetails: unknown } | undefined,
+  waiting: boolean,
+  showing: boolean,
+): InvestigateButton {
+  if (!record?.hasHiddenDetails) return 'none';
+  if (record.hiddenDetails !== null) return showing ? 'show-less' : 'view-more';
+  return waiting ? 'waiting' : 'investigate';
 }
 
 /** Opens the binder at its key. */

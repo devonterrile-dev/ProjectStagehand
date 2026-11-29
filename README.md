@@ -661,3 +661,13 @@ Painting the battle mat (governance §12 "Battle mode", §13, D-77).
 - **It lasts** for the battle (a reconnect shows it) and goes with Clear, End battle or the session's end. At most 400 points a stroke and 6,000 on a mat.
 - **Where the numbers are**: brush widths are `PAINT_SIZES` in `packages/shared/src/stage.ts`; the colors are `PAINT_HEX` and the point spacing `PAINT_SPACING` in `apps/web/src/stage/paint.ts`.
 - **Seeing it without a session**: `/stage-test`'s Battle has sample paint and a **Paint** button.
+
+## Working assumptions (Investigate)
+
+Investigating props and items (governance §12 "Inspecting a prop", §13, D-78). Not a roadmap feature.
+
+- **Items have Hidden details** now, after Appearance, as Props do. The AI import sees the new field by itself (its field list is generated), so the prompt version stays 5.
+- **At the table**: the inspect card of a prop or item whose hidden details aren't empty has **Investigate** left of **Post note**. Asking turns it to a grey **Waiting on GM…** for every player on that record, until the GM answers; a player can ask at most once every 2 seconds.
+- **The GM** sees each request at the top of the desk ("Vex wants to investigate The Old Well") with **Allow** and **Deny**, and a short notice over the theater. Allow shares the hidden details with every player for good: the asker's card turns to them by itself, everyone else gets **View more** / **Show less**, and the journal (site and binder) shows them under the public text. Deny tells the asker and resets the button for everyone. Both are in the session's log.
+- **On the record page**, a revealed prop or item with hidden details has **Share hidden details** / **Hide details again**, with or without a session.
+- **Migration 0037** adds `records.details_shared_at`, `play_investigations` and the `investigate` log kind.

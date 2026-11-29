@@ -130,6 +130,7 @@ import {
   saveProviderKey,
   saveSceneObjects,
   setCampaignArchived,
+  setDetailsShared,
   setRecordRevealed,
   retryImport,
   startImport,
@@ -532,6 +533,20 @@ export function useRevealRecord(campaignId: string) {
     onSuccess: (record) => {
       queryClient.setQueryData(recordKey(campaignId, record.id), record);
       refetchLists();
+    },
+  });
+}
+
+/** Shares a prop's or item's hidden details with players, or takes them back (D-78). */
+export function useShareDetails(campaignId: string) {
+  const queryClient = useQueryClient();
+  const refetchJournal = useRefetch(campaignId, 'journal');
+  return useMutation({
+    mutationFn: ({ recordId, shared }: { recordId: string; shared: boolean }) =>
+      setDetailsShared(campaignId, recordId, shared),
+    onSuccess: (record) => {
+      queryClient.setQueryData(recordKey(campaignId, record.id), record);
+      refetchJournal();
     },
   });
 }

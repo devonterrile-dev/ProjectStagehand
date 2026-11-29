@@ -210,6 +210,48 @@ describe('Revealing a record (F3.4)', () => {
     ).toBe(true);
   });
 
+  it('shares a revealed prop’s hidden details with players, and hides them again (D-78)', async () => {
+    const coast = campaign({ name: 'Shattered Coast' });
+    const details = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A key in the lens' }] }],
+    };
+    const lamp = record({
+      type: 'prop',
+      name: 'Lighthouse lamp',
+      fields: { hiddenDetails: details },
+      revealedAt: '2026-11-15T20:00:00.000Z',
+    });
+    const plain = record({
+      type: 'prop',
+      name: 'Bucket',
+      revealedAt: '2026-11-15T20:00:00.000Z',
+    });
+    const fetchMock = mockApi(MIRA, [coast], {
+      campaignData: { [coast.id]: { records: [lamp, plain] } },
+    });
+    renderAt(recordUrl(coast, lamp));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Share hidden details' }));
+    const hide = await screen.findByRole('button', { name: 'Hide details again' });
+    expect(hide.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      calledWith(fetchMock, `/api/campaigns/${coast.id}/records/${lamp.id}/details/share`, 'POST'),
+    ).toBe(true);
+    fireEvent.click(hide);
+    expect(await screen.findByRole('button', { name: 'Share hidden details' })).toBeDefined();
+    expect(
+      calledWith(fetchMock, `/api/campaigns/${coast.id}/records/${lamp.id}/details/hide`, 'POST'),
+    ).toBe(true);
+  });
+
+  it('offers no sharing for a record without hidden details', async () => {
+    const { coast, vex } = world();
+    renderAt(recordUrl(coast, vex));
+    expect(await screen.findByRole('button', { name: 'Reveal to players' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Share hidden details' })).toBeNull();
+  });
+
   it('is not offered while the campaign is archived', async () => {
     const { coast, vex } = world({ archivedAt: '2026-11-10T10:00:00.000Z' });
     renderAt(recordUrl(coast, vex));

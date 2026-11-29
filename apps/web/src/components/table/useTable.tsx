@@ -33,11 +33,13 @@ import {
   back,
   cameraView,
   inspect,
+  investigateButton,
   noteSubjectOf,
   openBinder,
   openPage,
   openSheet,
   replacePage,
+  showDetails,
   startWriting,
   turnTo,
   type TableState,
@@ -61,6 +63,8 @@ export interface TableLive {
   /** The dice tray (F4.2): a free roll, and the last one that landed. */
   freeRoll: (die: FreeDie, count: number, hidden: boolean) => Promise<ActionResult>;
   lastFreeRoll: FreeRoll | null;
+  /** Asks the GM to investigate a prop or item (D-78). */
+  askInvestigation: (recordId: string) => Promise<ActionResult>;
 }
 
 /** The same value while its contents stay the same, so the scene isn't made anew each stage. */
@@ -107,7 +111,7 @@ export function useTable(campaign: Campaign, live: TableLive): Table {
   const sheet = useOwnCharacterSheet(campaign.id, characterId ?? NOTHING, characterId !== null);
   const moveCard = useMoveHeldCard(campaign.id, characterId ?? NOTHING, 'player').mutateAsync;
   const setTracks = useSetTracks(campaign.id, characterId ?? NOTHING, 'player').mutateAsync;
-  const { stage, makeRoll, freeRoll, lastFreeRoll } = live;
+  const { stage, makeRoll, freeRoll, lastFreeRoll, askInvestigation } = live;
   const rest = stage?.rest ?? false;
   const userId = me.data?.id ?? null;
   const call = useSteady<RollCall | null>(
@@ -143,6 +147,21 @@ export function useTable(campaign: Campaign, live: TableLive): Table {
   // A record that leaves the journal while it is on the inspect stage is put away (worked out
   // while rendering: the documented way to follow what a query answers).
   if (state.at === 'inspect' && record.data === null) setState(AT_STAGE);
+
+  // Investigating (D-78). What this browser asked about while it is still on the inspect stage:
+  // once the GM allows it, the card turns to the hidden details by itself. Looking away forgets
+  // it, so coming back shows View more instead. A refusal's words go the same way.
+  const inspecting = state.at === 'inspect' ? state.recordId : null;
+  const [asked, setAsked] = useState<string | null>(null);
+  const [askError, setAskError] = useState<{ recordId: string; message: string } | null>(null);
+  if (asked !== null && asked !== inspecting) setAsked(null);
+  if (askError !== null && askError.recordId !== inspecting) setAskError(null);
+  if (state.at === 'inspect' && asked === state.recordId && record.data?.hiddenDetails != null) {
+    setAsked(null);
+    setState(showDetails(state, true));
+  }
+  const waiting =
+    inspecting !== null && stage?.role === 'player' && stage.investigations.includes(inspecting);
 
   // A battle (F5.5) turns everyone to the mat as it starts: the one view the GM moves for all.
   const battleOn = stage?.battle != null;
@@ -193,6 +212,20 @@ export function useTable(campaign: Campaign, live: TableLive): Table {
     },
     [freeRoll],
   );
+  const askAbout = useCallback(
+    async (id: string) => {
+      setAskError(null);
+      const result = await askInvestigation(id);
+      if (result.ok) setAsked(id);
+      else setAskError({ recordId: id, message: result.message });
+    },
+    [askInvestigation],
+  );
+  const toggleDetails = useCallback((details: boolean) => {
+    setState((current) => showDetails(current, details));
+  }, []);
+  const askMessage = askError?.message ?? null;
+
   const freeId = lastFreeRoll?.id ?? null;
   const freeDie = lastFreeRoll?.die ?? null;
   const freeResults = useSteady(lastFreeRoll?.results ?? null);
@@ -269,6 +302,19 @@ export function useTable(campaign: Campaign, live: TableLive): Table {
                     setState(startWriting);
                   }}
                   onClose={putDown}
+                  investigate={
+                    isGm
+                      ? undefined
+                      : {
+                          button: investigateButton(inspected, waiting, state.details),
+                          showing: state.details,
+                          onAsk: () => {
+                            void askAbout(state.recordId);
+                          },
+                          onShow: toggleDetails,
+                          error: askMessage,
+                        }
+                  }
                 />
               ),
             }
@@ -365,6 +411,10 @@ export function useTable(campaign: Campaign, live: TableLive): Table {
     freeResults,
     fear,
     spendId,
+    waiting,
+    askAbout,
+    toggleDetails,
+    askMessage,
   ]);
 
   return {

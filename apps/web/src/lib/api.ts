@@ -437,6 +437,22 @@ export async function setRecordRevealed(
   return recordSchema.parse(await response.json());
 }
 
+/**
+ * Shares a prop's or item's hidden details with players, or takes them back (D-78), as an
+ * allowed investigation at the table does. Answers the record. GM only.
+ */
+export async function setDetailsShared(
+  campaignId: string,
+  recordId: string,
+  shared: boolean,
+): Promise<CampaignRecord> {
+  const response = await send(
+    `${recordsPath(campaignId, recordId)}/details/${shared ? 'share' : 'hide'}`,
+    'POST',
+  );
+  return recordSchema.parse(await response.json());
+}
+
 /** Deletes a record for good. An Area that still has Spots is refused (409). GM only. */
 export async function deleteRecord(campaignId: string, recordId: string): Promise<void> {
   await send(recordsPath(campaignId, recordId), 'DELETE');

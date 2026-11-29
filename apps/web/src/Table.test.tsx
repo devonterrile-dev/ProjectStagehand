@@ -217,6 +217,132 @@ describe('Inspecting at the table (F3.5b)', () => {
   });
 });
 
+describe('Investigating at the table (D-78)', () => {
+  const SECRET = 'A brass key is taped under the lens.';
+  const SHARED_AT = '2026-11-28T12:00:00.000Z';
+
+  /** The lantern with hidden details, inspected; `shared` once the GM has shared them. */
+  async function inspecting(investigations: string[] = []) {
+    const { coast, lantern, object, fetchMock } = world();
+    // The fake world reads its own copy of the record, so its answer is changed here instead.
+    let shared = false;
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((input, init) =>
+      urlOf(input).endsWith(`/journal/records/${lantern.id}`)
+        ? Promise.resolve(
+            Response.json({
+              id: lantern.id,
+              type: 'prop',
+              name: 'Storm lantern',
+              publicDescription: text('Its glass is cracked.'),
+              image: null,
+              parentName: null,
+              revealedAt: SHARED_AT,
+              hasHiddenDetails: true,
+              hiddenDetails: shared ? text(SECRET) : null,
+            }),
+          )
+        : (original?.(input, init) ?? Promise.reject(new Error('fetch is not mocked'))),
+    );
+    const stage = playerStage({ objects: [object], investigations });
+    await seated(coast, stage);
+    act(() => {
+      props().onInspect?.(lantern.id);
+    });
+    await screen.findByText('Its glass is cracked.');
+    const allow = () => {
+      shared = true;
+      serverSends(PLAY_SOCKET.stage, { ...stage, investigations: [] });
+      serverSends(PLAY_SOCKET.journalChanged);
+    };
+    return { coast, lantern, stage, allow };
+  }
+
+  const card = () => within(screen.getByRole('region', { name: 'Inspecting' }));
+
+  it('offers nothing to investigate on a record without hidden details', async () => {
+    const { coast, lantern, object } = world();
+    await seated(coast, playerStage({ objects: [object] }));
+    act(() => {
+      props().onInspect?.(lantern.id);
+    });
+    await screen.findByText('Its glass is cracked.');
+    expect(card().queryByRole('button', { name: 'Investigate' })).toBeNull();
+    expect(card().getByRole('button', { name: 'Post note' })).toBeDefined();
+  });
+
+  it('asks the GM, waits greyed out, and turns to the hidden details once allowed', async () => {
+    const { lantern, stage, allow } = await inspecting();
+    fireEvent.click(card().getByRole('button', { name: 'Investigate' }));
+    expect(socket.last(PLAY_SOCKET.askInvestigation).payload).toEqual({ recordId: lantern.id });
+    await answer(PLAY_SOCKET.askInvestigation, { ok: true });
+    serverSends(PLAY_SOCKET.stage, { ...stage, investigations: [lantern.id] });
+    const waiting = card().getByRole('button', { name: 'Waiting on GM…' });
+    expect(waiting).toHaveProperty('disabled', true);
+
+    allow();
+    expect(await card().findByText(SECRET)).toBeDefined();
+    expect(card().queryByText('Its glass is cracked.')).toBeNull();
+    fireEvent.click(card().getByRole('button', { name: 'Show less' }));
+    expect(card().getByText('Its glass is cracked.')).toBeDefined();
+    expect(card().getByRole('button', { name: 'View more' })).toBeDefined();
+  });
+
+  it('keeps waiting after looking away, and offers View more once allowed', async () => {
+    const { lantern, stage, allow } = await inspecting();
+    fireEvent.click(card().getByRole('button', { name: 'Investigate' }));
+    await answer(PLAY_SOCKET.askInvestigation, { ok: true });
+    serverSends(PLAY_SOCKET.stage, { ...stage, investigations: [lantern.id] });
+
+    fireEvent.click(card().getByRole('button', { name: 'Stop inspecting' }));
+    expect(view()).toBe('stage');
+    act(() => {
+      props().onInspect?.(lantern.id);
+    });
+    await screen.findByText('Its glass is cracked.');
+    expect(card().getByRole('button', { name: 'Waiting on GM…' })).toBeDefined();
+
+    fireEvent.click(card().getByRole('button', { name: 'Stop inspecting' }));
+    allow();
+    act(() => {
+      props().onInspect?.(lantern.id);
+    });
+    // Back on it: the public text first, and the hidden details a click away.
+    fireEvent.click(await card().findByRole('button', { name: 'View more' }));
+    expect(card().getByText(SECRET)).toBeDefined();
+  });
+
+  it('waits with everyone while another player’s request is with the GM', async () => {
+    const { lantern, allow } = await inspecting([]);
+    serverSends(PLAY_SOCKET.stage, {
+      ...playerStage({ objects: [playerObject(1, { recordId: lantern.id })] }),
+      investigations: [lantern.id],
+    });
+    expect(card().getByRole('button', { name: 'Waiting on GM…' })).toBeDefined();
+    allow();
+    // Someone else asked: no turning by itself, but View more for everyone.
+    expect(await card().findByRole('button', { name: 'View more' })).toBeDefined();
+    expect(card().getByText('Its glass is cracked.')).toBeDefined();
+  });
+
+  it('says why a request was refused, and tells the asker when the GM says no', async () => {
+    const { lantern } = await inspecting();
+    fireEvent.click(card().getByRole('button', { name: 'Investigate' }));
+    await answer(PLAY_SOCKET.askInvestigation, {
+      ok: false,
+      message: 'Too quick: wait a moment',
+    });
+    expect(card().getByRole('alert').textContent).toBe('Too quick: wait a moment');
+
+    const denied = { recordId: lantern.id, recordName: 'Storm lantern' };
+    serverSends(PLAY_SOCKET.investigationDenied, { ...denied, userId: uuid() });
+    expect(screen.queryByText('The GM said no to investigating Storm lantern')).toBeNull();
+    serverSends(PLAY_SOCKET.investigationDenied, { ...denied, userId: MIRA.id });
+    expect(await screen.findByText('The GM said no to investigating Storm lantern')).toBeDefined();
+    expect(card().getByRole('button', { name: 'Investigate' })).toBeDefined();
+  });
+});
+
 describe('The binder at the table (F3.5b)', () => {
   async function openBinder(role: 'player' | 'gm' = 'player', noteCount = 2) {
     const made = world(role, noteCount);

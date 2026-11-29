@@ -1,6 +1,7 @@
 import type { JournalRecord } from '@stagehand/shared';
 
 import { RichTextView } from '@/components/records/RichTextView';
+import type { InvestigateButton } from '@/play/table';
 
 /** Paper on the table: warm off-white, ink, a soft shadow. */
 export const PAPER_CLASS = 'bg-[#f4efe2] text-stone-900 font-serif shadow-lg';
@@ -23,13 +24,81 @@ interface InspectCardProps {
   canWrite: boolean;
   onPostNote: () => void;
   onClose: () => void;
+  /** Investigating (D-78): which button shows left of Post note, and what it does. */
+  investigate?: {
+    button: InvestigateButton;
+    /** The card shows the hidden details instead of the public description. */
+    showing: boolean;
+    onAsk: () => void;
+    onShow: (details: boolean) => void;
+    /** Why the last request was refused, if it was. */
+    error: string | null;
+  };
+}
+
+const BUTTON = 'rounded px-4 py-1 shadow';
+
+/** Investigate, Waiting on GM…, View more or Show less (D-78); nothing for `none`. */
+function InvestigateControl({
+  button,
+  onAsk,
+  onShow,
+}: {
+  button: InvestigateButton;
+  onAsk: () => void;
+  onShow: (details: boolean) => void;
+}) {
+  switch (button) {
+    case 'none':
+      return null;
+    case 'waiting':
+      return (
+        <button
+          type="button"
+          className={`${BUTTON} cursor-not-allowed bg-stone-300 text-stone-500 shadow-none`}
+          disabled
+        >
+          Waiting on GM…
+        </button>
+      );
+    case 'investigate':
+      return (
+        <button type="button" className={`${BUTTON} bg-sky-200 hover:bg-sky-300`} onClick={onAsk}>
+          Investigate
+        </button>
+      );
+    case 'view-more':
+    case 'show-less': {
+      const more = button === 'view-more';
+      return (
+        <button
+          type="button"
+          className={`${BUTTON} bg-sky-200 hover:bg-sky-300`}
+          onClick={() => {
+            onShow(more);
+          }}
+        >
+          {more ? 'View more' : 'Show less'}
+        </button>
+      );
+    }
+  }
 }
 
 /**
  * The paper card in front of the inspect stage (F3.5b): what the player can see, the record's
- * public description, with Post note and a close mark.
+ * public description, with Post note and a close mark; and (D-78) the way to ask the GM to
+ * investigate it, then to read its hidden details once shared.
  */
-export function InspectCard({ record, canWrite, onPostNote, onClose }: InspectCardProps) {
+export function InspectCard({
+  record,
+  canWrite,
+  onPostNote,
+  onClose,
+  investigate,
+}: InspectCardProps) {
+  const details =
+    investigate?.showing === true && record?.hiddenDetails != null ? record.hiddenDetails : null;
   return (
     <section
       aria-label="Inspecting"
@@ -39,9 +108,14 @@ export function InspectCard({ record, canWrite, onPostNote, onClose }: InspectCa
         {record === undefined ? (
           <p className="text-stone-600">Looking closer…</p>
         ) : (
-          <RichTextView value={record.publicDescription} />
+          <RichTextView value={details ?? record.publicDescription} />
         )}
       </div>
+      {investigate?.error != null && (
+        <p role="alert" className="text-base text-red-800">
+          {investigate.error}
+        </p>
+      )}
       <div className="flex items-center justify-between text-lg">
         <button
           type="button"
@@ -51,16 +125,25 @@ export function InspectCard({ record, canWrite, onPostNote, onClose }: InspectCa
         >
           ✕ Close
         </button>
-        {canWrite && (
-          <button
-            type="button"
-            className="rounded bg-yellow-200 px-4 py-1 shadow hover:bg-yellow-300"
-            disabled={record === undefined}
-            onClick={onPostNote}
-          >
-            Post note
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {investigate !== undefined && (
+            <InvestigateControl
+              button={investigate.button}
+              onAsk={investigate.onAsk}
+              onShow={investigate.onShow}
+            />
+          )}
+          {canWrite && (
+            <button
+              type="button"
+              className={`${BUTTON} bg-yellow-200 hover:bg-yellow-300`}
+              disabled={record === undefined}
+              onClick={onPostNote}
+            >
+              Post note
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

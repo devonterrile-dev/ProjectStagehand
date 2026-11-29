@@ -10,6 +10,7 @@ import {
   actionResultSchema,
   emotePlayedSchema,
   freeRollSchema,
+  investigationDeniedSchema,
   joinResultSchema,
   liveStageSchema,
   PAINT_CHUNK_POINTS,
@@ -23,6 +24,7 @@ import {
   type EmotePlayed,
   type FreeDie,
   type FreeRoll,
+  type InvestigationDenied,
   type RollCallRequest,
   type LiveStage,
   type ObjectChanges,
@@ -112,6 +114,11 @@ export interface RoomState {
   emotes: Readonly<Record<string, EmotePlayed>>;
   /** The last free roll that landed (F4.2), sent once; a private one reaches the GM only. */
   lastFreeRoll: FreeRoll | null;
+  /**
+   * The last request to investigate the GM denied (D-78), sent once to players, with a number
+   * of its own so the same request denied twice still counts as new.
+   */
+  lastDenied: (InvestigationDenied & { seq: number }) | null;
 }
 
 export interface PlayRoom {
@@ -169,6 +176,12 @@ export interface PlayRoom {
   emote(objectId: string, emote: Emote): Promise<ActionResult>;
   /** The dice tray (F4.2): anyone at the table; only the GM privately. */
   freeRoll(die: FreeDie, count: number, hidden: boolean): Promise<ActionResult>;
+  /**
+   * Investigating a prop or item (D-78): a player asks; the GM allows (sharing its hidden
+   * details with every player) or denies.
+   */
+  askInvestigation(recordId: string): Promise<ActionResult>;
+  answerInvestigation(recordId: string, allow: boolean): Promise<ActionResult>;
   /** NPC takeover (F3.8), GM only: the GM's voice goes to a raised NPC puppet, or back. */
   takeOverNpc(objectId: string): Promise<ActionResult>;
   releaseNpc(): Promise<ActionResult>;
@@ -218,6 +231,7 @@ const INITIAL: RoomState = {
   log: 0,
   emotes: {},
   lastFreeRoll: null,
+  lastDenied: null,
 };
 
 /** Whether the stage already shows every change in `changes`, or no longer has the object. */
@@ -575,7 +589,14 @@ export function createPlayRoom(campaignId: string, deps: RoomDeps = {}): PlayRoo
     transition = NO_STAGE;
     forgetMoves();
     forgetSpeaking();
-    store.setState({ stage: null, view: null, presence: [], emotes: {}, lastFreeRoll: null });
+    store.setState({
+      stage: null,
+      view: null,
+      presence: [],
+      emotes: {},
+      lastFreeRoll: null,
+      lastDenied: null,
+    });
   }
 
   function retryJoinLater(): void {
@@ -709,6 +730,13 @@ export function createPlayRoom(campaignId: string, deps: RoomDeps = {}): PlayRoo
     store.setState({ lastFreeRoll: parsed.data });
   });
 
+  socket.on(PLAY_SOCKET.investigationDenied, (payload) => {
+    const parsed = investigationDeniedSchema.safeParse(payload);
+    if (!isOpen || !parsed.success || store.getState().phase !== 'joined') return;
+    const seq = (store.getState().lastDenied?.seq ?? 0) + 1;
+    store.setState({ lastDenied: { ...parsed.data, seq } });
+  });
+
   socket.on(PLAY_SOCKET.started, () => {
     if (isOpen) join();
   });
@@ -774,6 +802,9 @@ export function createPlayRoom(campaignId: string, deps: RoomDeps = {}): PlayRoo
     clearPaint: () => act(PLAY_SOCKET.clearPaint, {}),
     emote: (objectId, emote) => act(PLAY_SOCKET.emote, { id: objectId, emote }),
     freeRoll: (die, count, hidden) => act(PLAY_SOCKET.freeRoll, { die, count, private: hidden }),
+    askInvestigation: (recordId) => act(PLAY_SOCKET.askInvestigation, { recordId }),
+    answerInvestigation: (recordId, allow) =>
+      act(allow ? PLAY_SOCKET.allowInvestigation : PLAY_SOCKET.denyInvestigation, { recordId }),
     takeOverNpc: (objectId) => act(PLAY_SOCKET.takeOverNpc, { id: objectId }),
     releaseNpc: () => act(PLAY_SOCKET.releaseNpc, {}),
     setSpeaking(speaking) {

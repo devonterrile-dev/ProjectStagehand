@@ -4,6 +4,7 @@ import {
   dieLabel,
   traitLabel,
   type FreeRoll,
+  type InvestigationDenied,
   type LiveStage,
   type Ruleset,
 } from '@stagehand/shared';
@@ -19,6 +20,8 @@ export const ROLL_NOTICE_MS = 20_000;
 export const FEAR_NOTICE_MS = 8_000;
 /** How long a free roll's result is told once its dice have landed (F4.2). */
 export const FREE_ROLL_NOTICE_MS = 10_000;
+/** How long a request to investigate, or the GM's no, is told (D-78). */
+export const INVESTIGATE_NOTICE_MS = 8_000;
 
 /**
  * Whether something that happened at the table is being told right now: from `delayMs` after
@@ -104,7 +107,8 @@ function FreeRollNotice({ roll }: { roll: FreeRoll }) {
 /**
  * What the table says in words over the theater (F3.6): a roll called for the player's own PC,
  * with the way to their sheet; who else is rolling; a roll's result once its dice have landed;
- * a Fear spend, with the GM's reason; and (F4.2) someone else's free roll from the dice tray.
+ * a Fear spend, with the GM's reason; (F4.2) someone else's free roll from the dice tray; and
+ * (D-78) to the GM, a player asking to investigate, and to that player, the GM's no.
  */
 export function TableNotices({
   stage,
@@ -113,6 +117,7 @@ export function TableNotices({
   atSheet,
   onGoToSheet,
   freeRoll,
+  denied = null,
 }: {
   stage: LiveStage;
   ruleset: Ruleset;
@@ -123,6 +128,8 @@ export function TableNotices({
   onGoToSheet: () => void;
   /** The last free roll (F4.2): told to everyone who gets it, the roller too. */
   freeRoll: FreeRoll | null;
+  /** The GM's last no to this player's own request to investigate (D-78), numbered. */
+  denied?: (InvestigationDenied & { seq: number }) | null;
 }) {
   const roll = stage.lastRoll;
   // A hidden result shown later is told again.
@@ -133,6 +140,19 @@ export function TableNotices({
   // A free roll that was there when the table opened isn't told again.
   const [freeAtStart] = useState(freeRoll?.id ?? null);
   const fresh = freeRoll !== null && freeRoll.id !== freeAtStart ? freeRoll : null;
+
+  // The newest request to investigate, told to the GM as it arrives (D-78).
+  const asking = stage.role === 'gm' ? (stage.investigations.at(-1) ?? null) : null;
+  const askingShown = useMoment(
+    asking === null ? null : `${asking.recordId}:${asking.askedAt}`,
+    0,
+    INVESTIGATE_NOTICE_MS,
+  );
+  const deniedShown = useMoment(
+    denied === null ? null : `${denied.recordId}:${String(denied.seq)}`,
+    0,
+    INVESTIGATE_NOTICE_MS,
+  );
 
   const mine = stage.calls.find((call) => call.characterId === characterId) ?? null;
   // The GM's desk lists every call; a player is told who else is rolling.
@@ -174,6 +194,16 @@ export function TableNotices({
       {spend !== null && spendShown && (
         <p role="status" className={`${CARD} bg-purple-950/90`}>
           The GM spends {spend.amount} Fear{spend.reason === null ? '' : `: ${spend.reason}`}
+        </p>
+      )}
+      {asking !== null && askingShown && (
+        <p role="status" className={`${CARD} bg-amber-900/90`}>
+          {asking.askedBy} wants to investigate {asking.recordName}
+        </p>
+      )}
+      {denied !== null && deniedShown && (
+        <p role="status" className={CARD}>
+          The GM said no to investigating {denied.recordName}
         </p>
       )}
     </div>

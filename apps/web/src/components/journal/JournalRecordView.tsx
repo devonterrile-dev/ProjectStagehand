@@ -63,6 +63,16 @@ export function JournalRecordView({
               value={record.publicDescription}
               mentionHref={(id) => recordPath(campaign.id, id)}
             />
+            {/* What an investigation turned up, once the GM shared it (D-78). */}
+            {record.hiddenDetails !== null && (
+              <section aria-label="Hidden details" className="space-y-2">
+                <h2 className="text-sm font-semibold text-muted-foreground">Hidden details</h2>
+                <RichTextView
+                  value={record.hiddenDetails}
+                  mentionHref={(id) => recordPath(campaign.id, id)}
+                />
+              </section>
+            )}
             <hr />
             <NotesSection
               campaignId={campaign.id}

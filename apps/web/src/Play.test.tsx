@@ -873,6 +873,45 @@ describe('The table, for the GM', () => {
       expect(picked('Stone Well').queryByRole('group', { name: 'Emote' })).toBeNull();
     });
 
+    it('allows or denies a player’s request to investigate, and tells the GM it came (D-78)', async () => {
+      const wellId = uuid();
+      await seated(coast, stageWith(), [GM_HERE, SAM_HERE]);
+      expect(desk().queryByRole('region', { name: 'Investigate requests' })).toBeNull();
+
+      serverSends(
+        PLAY_SOCKET.stage,
+        stageWith({
+          investigations: [
+            {
+              recordId: wellId,
+              recordName: 'Stone Well',
+              askedBy: 'Vex Tidecaller',
+              askedAt: '2026-11-28T12:00:00.000Z',
+            },
+          ],
+        }),
+      );
+      const strip = within(desk().getByRole('region', { name: 'Investigate requests' }));
+      expect(strip.getByText('Stone Well')).toBeDefined();
+      expect(
+        await screen.findByText('Vex Tidecaller wants to investigate Stone Well'),
+      ).toBeDefined();
+
+      fireEvent.click(
+        strip.getByRole('button', { name: 'Deny Vex Tidecaller investigating Stone Well' }),
+      );
+      expect(socket.last(PLAY_SOCKET.denyInvestigation).payload).toEqual({ recordId: wellId });
+      await answer(PLAY_SOCKET.denyInvestigation, { ok: true });
+
+      fireEvent.click(
+        strip.getByRole('button', { name: 'Allow Vex Tidecaller to investigate Stone Well' }),
+      );
+      expect(socket.last(PLAY_SOCKET.allowInvestigation).payload).toEqual({ recordId: wellId });
+      await answer(PLAY_SOCKET.allowInvestigation, { ok: true });
+      serverSends(PLAY_SOCKET.stage, stageWith());
+      expect(desk().queryByRole('region', { name: 'Investigate requests' })).toBeNull();
+    });
+
     it('voices a raised NPC, switches in one click and releases it (F3.8)', async () => {
       const raised = stageWith();
       const puppet = raised.objects[2];

@@ -14,7 +14,7 @@ import {
   type SceneSummary,
   type StageImage,
 } from '@stagehand/shared';
-import { Mic } from 'lucide-react';
+import { Mic, Search } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
@@ -53,6 +53,7 @@ export type DeskRoom = Pick<
   | 'takeOverNpc'
   | 'releaseNpc'
   | 'setTravel'
+  | 'answerInvestigation'
 > &
   RollRoom &
   BattleRoom;
@@ -499,6 +500,43 @@ export function GmDesk({
           >
             Release
           </Button>
+        </section>
+      )}
+
+      {/* Players asking to investigate a prop or item (D-78): Allow shares its hidden details. */}
+      {stage.investigations.length > 0 && (
+        <section
+          aria-label="Investigate requests"
+          className="space-y-2 border-b bg-amber-100/60 px-3 py-2 dark:bg-amber-900/30"
+        >
+          {stage.investigations.map((request) => (
+            <div key={request.recordId} className="flex items-start gap-2">
+              <Search aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <p className="min-w-0 flex-1">
+                <strong>{request.askedBy}</strong> wants to investigate{' '}
+                <strong>{request.recordName}</strong>
+              </p>
+              <div className="flex shrink-0 gap-1">
+                <Button
+                  size="xs"
+                  disabled={!idle}
+                  aria-label={`Allow ${request.askedBy} to investigate ${request.recordName}`}
+                  onClick={() => void send(() => room.answerInvestigation(request.recordId, true))}
+                >
+                  Allow
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  disabled={!idle}
+                  aria-label={`Deny ${request.askedBy} investigating ${request.recordName}`}
+                  onClick={() => void send(() => room.answerInvestigation(request.recordId, false))}
+                >
+                  Deny
+                </Button>
+              </div>
+            </div>
+          ))}
         </section>
       )}
 

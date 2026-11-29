@@ -705,6 +705,7 @@ describe('the live room, from the browser', () => {
         log: 0,
         emotes: {},
         lastFreeRoll: null,
+        lastDenied: null,
       });
 
       // Nothing that arrives late changes a closed room.
@@ -752,6 +753,44 @@ describe('the live room, from the browser', () => {
       });
       socket.last(PLAY_SOCKET.freeRoll).answer({ ok: true });
       expect(await answer).toEqual({ ok: true });
+    });
+  });
+
+  describe('investigating (D-78)', () => {
+    const RECORD = '00000000-0000-4000-a000-000000000501';
+    const denied = {
+      recordId: RECORD,
+      recordName: 'The cursed well',
+      userId: '00000000-0000-4000-a000-000000000301',
+    };
+
+    it('numbers each denial, so the same one twice is told twice, and forgets them at the end', async () => {
+      await joined();
+      socket.receive(PLAY_SOCKET.investigationDenied, denied);
+      socket.receive(PLAY_SOCKET.investigationDenied, { recordId: 'nope' });
+      expect(state().lastDenied).toEqual({ ...denied, seq: 1 });
+      socket.receive(PLAY_SOCKET.investigationDenied, denied);
+      expect(state().lastDenied).toEqual({ ...denied, seq: 2 });
+      socket.receive(PLAY_SOCKET.ended);
+      expect(state().lastDenied).toBeNull();
+    });
+
+    it('asks, allows and denies through the server', async () => {
+      await joined();
+      const asked = room.askInvestigation(RECORD);
+      expect(socket.last(PLAY_SOCKET.askInvestigation).payload).toEqual({ recordId: RECORD });
+      socket.last(PLAY_SOCKET.askInvestigation).answer({ ok: true });
+      expect(await asked).toEqual({ ok: true });
+
+      const allowed = room.answerInvestigation(RECORD, true);
+      expect(socket.last(PLAY_SOCKET.allowInvestigation).payload).toEqual({ recordId: RECORD });
+      socket.last(PLAY_SOCKET.allowInvestigation).answer({ ok: true });
+      expect(await allowed).toEqual({ ok: true });
+
+      const deniedAnswer = room.answerInvestigation(RECORD, false);
+      expect(socket.last(PLAY_SOCKET.denyInvestigation).payload).toEqual({ recordId: RECORD });
+      socket.last(PLAY_SOCKET.denyInvestigation).answer({ ok: true });
+      expect(await deniedAnswer).toEqual({ ok: true });
     });
   });
 

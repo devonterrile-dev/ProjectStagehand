@@ -5,11 +5,13 @@ import {
   back,
   cameraView,
   inspect,
+  investigateButton,
   noteSubjectOf,
   openBinder,
   openPage,
   openSheet,
   replacePage,
+  showDetails,
   startWriting,
   turnTo,
 } from './table';
@@ -95,5 +97,35 @@ describe('a battle (F5.5)', () => {
     expect(cameraView(openSheet(), true)).toBe('sheet');
     expect(cameraView(back(openSheet()), true)).toBe('battle');
     expect(cameraView(back(openBinder()), true)).toBe('battle');
+  });
+});
+
+describe('investigating (D-78)', () => {
+  const LAMP_ID = '00000000-0000-4000-a000-000000000001';
+  const doc = { type: 'doc', content: [] };
+
+  it('says which button the inspect card shows', () => {
+    const kept = { hasHiddenDetails: true, hiddenDetails: null };
+    const shared = { hasHiddenDetails: true, hiddenDetails: doc };
+    expect(investigateButton(undefined, false, false)).toBe('none');
+    expect(investigateButton({ hasHiddenDetails: false, hiddenDetails: null }, true, false)).toBe(
+      'none',
+    );
+    expect(investigateButton(kept, false, false)).toBe('investigate');
+    expect(investigateButton(kept, true, false)).toBe('waiting');
+    expect(investigateButton(shared, false, false)).toBe('view-more');
+    expect(investigateButton(shared, false, true)).toBe('show-less');
+  });
+
+  it('switches the card to the details and back, keeping them through a sticky note', () => {
+    const looking = inspect(LAMP_ID);
+    expect(looking).toMatchObject({ details: false });
+    const reading = showDetails(looking, true);
+    expect(reading).toMatchObject({ details: true });
+    expect(back(startWriting(reading))).toEqual(reading);
+    expect(showDetails(reading, false)).toEqual(looking);
+    expect(showDetails(AT_STAGE, true)).toBe(AT_STAGE);
+    // Looking at it again starts on the public text.
+    expect(inspect(LAMP_ID)).toEqual(looking);
   });
 });

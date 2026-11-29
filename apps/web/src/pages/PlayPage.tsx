@@ -124,6 +124,7 @@ function Table({ campaign }: { campaign: Campaign }) {
     log,
     emotes,
     lastFreeRoll,
+    lastDenied,
   } = useStore(room.store);
 
   // Talking (F3.7, F3.9): the mic in a tab or Discord in the Activity, and holding T.
@@ -142,7 +143,11 @@ function Table({ campaign }: { campaign: Campaign }) {
     (die: FreeDie, count: number, hidden: boolean) => room.freeRoll(die, count, hidden),
     [room],
   );
-  const table = useTable(campaign, { stage, makeRoll, freeRoll, lastFreeRoll });
+  const askInvestigation = useCallback(
+    (recordId: string) => room.askInvestigation(recordId),
+    [room],
+  );
+  const table = useTable(campaign, { stage, makeRoll, freeRoll, lastFreeRoll, askInvestigation });
   const atStage = table.state.at === 'stage';
   const { back: tableBack, openSheet, characterId } = table;
   const ruleset = rulesetFor(campaign.rulesetVersion);
@@ -519,6 +524,7 @@ function Table({ campaign }: { campaign: Campaign }) {
           atSheet={table.state.at === 'sheet'}
           onGoToSheet={openSheet}
           freeRoll={lastFreeRoll}
+          denied={lastDenied !== null && lastDenied.userId === table.userId ? lastDenied : null}
         />
         {!connected && (
           <p

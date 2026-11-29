@@ -1,5 +1,10 @@
-import { isVisualSubject, RECORD_TYPE_LABELS, spotTypeOf } from '@stagehand/shared';
-import { EyeIcon, EyeOffIcon, SparklesIcon, TheaterIcon } from 'lucide-react';
+import {
+  hiddenDetailsOf,
+  isVisualSubject,
+  RECORD_TYPE_LABELS,
+  spotTypeOf,
+} from '@stagehand/shared';
+import { EyeIcon, EyeOffIcon, SearchIcon, SparklesIcon, TheaterIcon } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { JournalRecordView } from '@/components/journal/JournalRecordView';
@@ -12,7 +17,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { VisualCard } from '@/components/visuals/VisualCard';
 import { importPath } from '@/lib/ai-import';
-import { useCampaign, useCreateScene, useRecord, useRecords, useRevealRecord } from '@/lib/queries';
+import {
+  useCampaign,
+  useCreateScene,
+  useRecord,
+  useRecords,
+  useRevealRecord,
+  useShareDetails,
+} from '@/lib/queries';
 import { useRememberRecent } from '@/lib/recent-items';
 import { recordsPath } from '@/lib/records';
 import { scenePath } from '@/lib/scenes';
@@ -50,6 +62,43 @@ function RevealButton({
       >
         {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
         {revealed ? 'Hide from players' : 'Reveal to players'}
+      </Button>
+    </>
+  );
+}
+
+/**
+ * Share hidden details, or Hide details again (D-78): whether players may read a revealed prop's
+ * or item's hidden details, as an investigation the GM allowed at the table shares them.
+ */
+function ShareDetailsButton({
+  campaignId,
+  recordId,
+  shared,
+}: {
+  campaignId: string;
+  recordId: string;
+  shared: boolean;
+}) {
+  const share = useShareDetails(campaignId);
+  return (
+    <>
+      {share.isError && (
+        <span role="alert" className="text-sm text-destructive">
+          {share.error.message}
+        </span>
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        aria-pressed={shared}
+        disabled={share.isPending}
+        onClick={() => {
+          share.mutate({ recordId, shared: !shared });
+        }}
+      >
+        <SearchIcon aria-hidden />
+        {shared ? 'Hide details again' : 'Share hidden details'}
       </Button>
     </>
   );
@@ -156,6 +205,15 @@ export function RecordPage() {
           {campaign.archivedAt === null && record.type === 'spot' && (
             <BuildSceneButton campaignId={campaign.id} spot={record} />
           )}
+          {campaign.archivedAt === null &&
+            record.revealedAt !== null &&
+            hiddenDetailsOf(record.type, record.fields) !== null && (
+              <ShareDetailsButton
+                campaignId={campaign.id}
+                recordId={record.id}
+                shared={record.detailsSharedAt !== null}
+              />
+            )}
           {campaign.archivedAt === null && (
             <RevealButton
               campaignId={campaign.id}

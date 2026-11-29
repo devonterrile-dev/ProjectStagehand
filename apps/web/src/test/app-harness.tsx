@@ -408,11 +408,13 @@ export function mockApi(me: MeResponse | null, campaigns: Campaign[] = [], world
     const recordMatch = /^\/records\/([^/]+)$/.exec(path);
     const backlinksMatch = /^\/records\/([^/]+)\/backlinks$/.exec(path);
     const revealMatch = /^\/records\/([^/]+)\/(reveal|unreveal)$/.exec(path);
+    const detailsMatch = /^\/records\/([^/]+)\/details\/(share|hide)$/.exec(path);
     if (
       path !== '/records' &&
       recordMatch === null &&
       backlinksMatch === null &&
-      revealMatch === null
+      revealMatch === null &&
+      detailsMatch === null
     ) {
       return null;
     }
@@ -430,6 +432,16 @@ export function mockApi(me: MeResponse | null, campaigns: Campaign[] = [], world
       if ((target.revealedAt !== null) !== revealed) {
         target.revealedAt = revealed ? '2026-11-15T20:00:00.000Z' : null;
       }
+      return Response.json(target);
+    }
+
+    // Share hidden details, or Hide details again (D-78).
+    if (detailsMatch !== null) {
+      if (method !== 'POST') return new Response('not mocked', { status: 500 });
+      const target = byId(detailsMatch[1] ?? '');
+      if (target === undefined) return notFound('Record not found');
+      const shared = detailsMatch[2] === 'share';
+      target.detailsSharedAt = shared ? '2026-11-28T12:00:00.000Z' : null;
       return Response.json(target);
     }
     const refOf = (r: CampaignRecord): RecordRef => ({ id: r.id, type: r.type, name: r.name });
