@@ -118,9 +118,9 @@ export const VISUAL_ERROR_MESSAGES: Record<VisualErrorCode, string> = {
 /** Cost guardrails (§11): per GM, across every campaign. */
 export const VISUAL_LIMITS = {
   /** Images started in the last hour. */
-  jobsPerHour: 30,
+  jobsPerHour: 200,
   /** Images being made at once. */
-  generatingAtOnce: 3,
+  generatingAtOnce: 10,
   /** A job still `generating` after this long was lost; it is shown and counted as failed. */
   generatingMaxMs: 15 * 60 * 1000,
   /** Longest note for a Regenerate with notes (F2.5). */
